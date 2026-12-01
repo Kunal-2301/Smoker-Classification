@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmokeScan</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b0d10'/><circle cx='16' cy='16' r='8' fill='none' stroke='%23ff8a3d' stroke-width='3'/><circle cx='16' cy='16' r='2.5' fill='%23ff8a3d'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0c0f;
+    --surface: #111419;
+    --surface-2: #171b22;
+    --border: #232933;
+    --border-strong: #313846;
+    --text: #e8eaed;
+    --muted: #8b94a3;
+    --faint: #5b6372;
+    --smoke: #ff8a3d;
+    --smoke-soft: rgba(255, 138, 61, .14);
+    --clear: #38d996;
+    --clear-soft: rgba(56, 217, 150, .12);
+    --accent: #6cc4ff;
+    --danger: #ff5d5d;
+    --radius: 14px;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(108, 196, 255, .06), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, rgba(255, 138, 61, .05), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    max-width: 1280px; margin: 0 auto; padding: 22px 24px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 10px;
+    border: 1px solid var(--border-strong); background: var(--surface);
+    display: grid; place-items: center;
+  }
+  .brand h1 { font-size: 18px; font-weight: 600; letter-spacing: .02em; margin: 0; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .sys-status {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+    padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  .dot.ok { background: var(--clear); box-shadow: 0 0 0 3px var(--clear-soft); }
+  .dot.live { background: var(--danger); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,93,93,.5);} 50% { box-shadow: 0 0 0 5px rgba(255,93,93,0);} }
+
+  /* ---------- Layout ---------- */
+  main {
+    max-width: 1280px; margin: 0 auto; padding: 0 24px 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px;
+  }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+
+  /* ---------- Tabs ---------- */
+  .tabs {
+    display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+    padding: 9px 14px; border-radius: 9px; border: 0; background: transparent;
+    color: var(--muted); font-size: 14px; font-weight: 500; cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .tab:hover { color: var(--text); background: var(--surface-2); }
+  .tab[aria-selected="true"] { color: var(--text); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .tab svg { width: 16px; height: 16px; }
+  .tab-spacer { flex: 1; }
+  .live-badge {
+    display: none; align-items: center; gap: 7px; padding: 0 12px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--danger);
+  }
+  .live-badge.on { display: flex; }
+
+  /* ---------- Viewer ---------- */
+  .viewer-wrap { padding: 16px; }
+  .viewer {
+    position: relative; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden;
+    background:
+      linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 32px 32px,
+      linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 32px 32px,
+      #0c0f13;
+    background-blend-mode: normal;
+    border: 1px solid var(--border);
+    transition: box-shadow .3s, border-color .3s;
+  }
+  .viewer::before { /* fade grid */
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, transparent 30%, #0c0f13 85%);
+    pointer-events: none;
+  }
+  .viewer.is-smoke { border-color: rgba(255,138,61,.6); box-shadow: 0 0 0 4px var(--smoke-soft); }
+  .viewer.is-clear { border-color: rgba(56,217,150,.45); box-shadow: 0 0 0 4px var(--clear-soft); }
+  .viewer video, .viewer img.media {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1;
+    background: #000;
+  }
+  .viewer video.mirror { transform: scaleX(-1); }
+  .corner { position: absolute; width: 18px; height: 18px; border-color: var(--faint); border-style: solid; z-index: 3; pointer-events: none; }
+  .corner.tl { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
+  .corner.tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+  .corner.bl { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+  .corner.br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
+  .viewer.is-smoke .corner { border-color: var(--smoke); }
+  .viewer.is-clear .corner { border-color: var(--clear); }
+  .scanline {
+    position: absolute; left: 0; right: 0; height: 2px; z-index: 2; top: 0;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0; pointer-events: none;
+  }
+  .viewer.scanning .scanline { opacity: .8; animation: scan 1.2s ease-in-out infinite; }
+  @keyframes scan { 0% { top: 0; } 50% { top: calc(100% - 2px); } 100% { top: 0; } }
+
+  .overlay-tag {
+    position: absolute; z-index: 4; left: 14px; top: 14px; display: none;
+    align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px;
+    background: rgba(10,12,15,.78); backdrop-filter: blur(6px);
+    font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong);
+  }
+  .overlay-tag.on { display: flex; }
+  .overlay-tag .sw { width: 8px; height: 8px; border-radius: 2px; }
+  .overlay-meta {
+    position: absolute; z-index: 4; right: 14px; bottom: 14px; display: none;
+    padding: 5px 9px; border-radius: 7px; background: rgba(10,12,15,.7);
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .overlay-meta.on { display: block; }
+
+  /* Empty / drop zone */
+  .empty {
+    position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; text-align: center;
+    padding: 24px;
+  }
+  .empty .ico {
+    width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 14px;
+    display: grid; place-items: center; border: 1px dashed var(--border-strong); color: var(--muted);
+  }
+  .empty h3 { margin: 0 0 6px; font-weight: 500; font-size: 16px; }
+  .empty p { margin: 0; color: var(--muted); font-size: 13px; }
+  .empty kbd {
+    font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px;
+    border: 1px solid var(--border-strong); background: var(--surface-2);
+  }
+  .viewer.drag { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(108,196,255,.12); }
+
+  /* ---------- Controls ---------- */
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    padding: 0 16px 16px;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px;
+    border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-2);
+    font-size: 14px; font-weight: 500; cursor: pointer; transition: background .15s, border-color .15s, opacity .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #1d222b; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn svg { width: 16px; height: 16px; }
+  .btn.primary { background: var(--text); color: #0a0c0f; border-color: var(--text); }
+  .btn.primary:hover { background: #fff; }
+  .btn.stop { background: rgba(255,93,93,.12); border-color: rgba(255,93,93,.4); color: #ffb0b0; }
+  .field {
+    height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong);
+    background: var(--bg); font-size: 14px; outline: none; min-width: 0;
+  }
+  .field:focus { border-color: var(--accent); }
+  .field.mono { font-family: var(--mono); font-size: 13px; }
+  .grow { flex: 1 1 260px; }
+  .slider-wrap { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; font-family: var(--mono); }
+  input[type=range] { accent-color: var(--accent); width: 110px; }
+  .hint { width: 100%; color: var(--faint); font-size: 12px; margin-top: -2px; }
+  .hint code { font-family: var(--mono); color: var(--muted); }
+  .ctrl-group { display: none; width: 100%; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .ctrl-group.on { display: flex; }
+
+  /* ---------- Result panel ---------- */
+  aside { display: flex; flex-direction: column; gap: 20px; }
+  .card { padding: 20px; }
+  .card-h {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin-bottom: 18px;
+  }
+  .card-h span:last-child { font-family: var(--mono); text-transform: none; letter-spacing: 0; color: var(--faint); }
+
+  .verdict { display: flex; align-items: center; gap: 18px; }
+  .gauge { position: relative; width: 112px; height: 112px; flex: 0 0 auto; }
+  .gauge svg { transform: rotate(-90deg); }
+  .gauge .track { stroke: var(--surface-2); }
+  .gauge .val { stroke: var(--faint); transition: stroke-dashoffset .45s cubic-bezier(.2,.8,.2,1), stroke .3s; stroke-linecap: round; }
+  .gauge .num {
+    position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+  }
+  .gauge .num b { display: block; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+  .gauge .num small { display: block; font-size: 10px; color: var(--muted); letter-spacing: .14em; margin-top: 4px; }
+  .verdict-text .label { font-size: 22px; font-weight: 600; line-height: 1.15; }
+  .verdict-text .sub { margin-top: 6px; color: var(--muted); font-size: 13px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; margin-top: 10px;
+    font-family: var(--mono); font-size: 11px; padding: 3px 8px; border-radius: 6px;
+    background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .state-smoke .label { color: var(--smoke); }
+  .state-clear .label { color: var(--clear); }
+
+  .bars { margin-top: 22px; display: grid; gap: 12px; }
+  .bar-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; font-size: 13px; }
+  .bar-row .name { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .bar-row .pct { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 99px; transition: width .45s cubic-bezier(.2,.8,.2,1); }
+  .bar.smoke i { background: var(--smoke); }
+  .bar.clear i { background: var(--clear); }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); margin: 20px -20px -20px; }
+  .stat { padding: 14px 16px; }
+  .stat + .stat { border-left: 1px solid var(--border); }
+  .stat small { display: block; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .stat b { display: block; margin-top: 4px; font-family: var(--mono); font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
+
+  /* Timeline */
+  .timeline { display: flex; align-items: flex-end; gap: 3px; height: 64px; }
+  .timeline i {
+    flex: 1; min-width: 3px; border-radius: 2px; background: var(--surface-2);
+    transition: height .2s;
+  }
+  .timeline i.s { background: var(--smoke); }
+  .timeline i.c { background: var(--clear); opacity: .75; }
+  .tl-legend { display: flex; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  .tl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .tl-legend .sw { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* History */
+  .history { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .history .h-item {
+    position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-2); padding: 0;
+  }
+  .history .h-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .history .h-item span {
+    position: absolute; left: 4px; bottom: 4px; font-family: var(--mono); font-size: 10px;
+    padding: 1px 5px; border-radius: 4px; background: rgba(10,12,15,.85);
+  }
+  .history .h-item.s { border-color: rgba(255,138,61,.6); }
+  .history .h-item.s span { color: var(--smoke); }
+  .history .h-item.c span { color: var(--clear); }
+  .history-empty { color: var(--faint); font-size: 13px; grid-column: 1 / -1; padding: 6px 0; }
+
+  /* Toast */
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0;
+    background: var(--surface-2); border: 1px solid var(--border-strong); border-left: 3px solid var(--danger);
+    padding: 12px 16px; border-radius: 10px; font-size: 14px; z-index: 50; max-width: calc(100% - 32px);
+    transition: opacity .2s, transform .2s; pointer-events: none;
+  }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  footer { max-width: 1280px; margin: 0 auto; padding: 0 24px 28px; color: var(--faint); font-size: 12px; font-family: var(--mono); }
+
+  @media (max-width: 600px) {
+    header { padding: 16px; }
+    main { padding: 0 16px 32px; }
+    .sys-status span.txt { display: none; }
+    .tab { padding: 9px 10px; }
+    .tab .tlabel { font-size: 13px; }
+    .gauge { width: 96px; height: 96px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff8a3d" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" fill="#ff8a3d" stroke="none"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
+    </div>
+    <div>
+      <h1>SmokeScan</h1>
+      <p>Smoking detection · YOLOv8 classifier</p>
+    </div>
+  </div>
+  <div class="sys-status" id="sysStatus"><i class="dot" id="sysDot"></i><span class="txt" id="sysText">Loading model…</span></div>
+</header>
+
+<main>
+  <!-- ===== Left: source + viewer ===== -->
+  <section class="panel">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-mode="upload">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+        <span class="tlabel">Upload</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-mode="webcam">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        <span class="tlabel">Webcam</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-mode="stream">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
+        <span class="tlabel">RTSP / Stream</span>
+      </button>
+      <div class="tab-spacer"></div>
+      <div class="live-badge" id="liveBadge"><i class="dot live"></i>LIVE</div>
+    </div>
+
+    <div class="viewer-wrap">
+      <div class="viewer" id="viewer">
+        <video id="video" playsinline muted style="display:none"></video>
+        <img id="preview" class="media" alt="" style="display:none">
+        <img id="streamImg" class="media" alt="" style="display:none">
+
+        <div class="empty" id="empty">
+          <div>
+            <div class="ico">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+            </div>
+            <h3 id="emptyTitle">Drop an image here</h3>
+            <p id="emptySub">or click to browse · <kbd>⌘V</kbd> to paste</p>
+          </div>
+        </div>
+
+        <div class="scanline"></div>
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+        <div class="overlay-tag" id="overlayTag"><i class="sw" id="overlaySw"></i><span id="overlayText"></span></div>
+        <div class="overlay-meta" id="overlayMeta"></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <!-- Upload controls -->
+      <div class="ctrl-group on" data-group="upload">
+        <button class="btn primary" id="browseBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+          Choose image
+        </button>
+        <button class="btn" id="reBtn" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          Re-run
+        </button>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+      </div>
+
+      <!-- Webcam controls -->
+      <div class="ctrl-group" data-group="webcam">
+        <button class="btn primary" id="camBtn">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          Start camera
+        </button>
+        <select class="field" id="camSelect" style="max-width:220px"><option value="">Default camera</option></select>
+        <div class="slider-wrap">
+          <span>every</span>
+          <input type="range" id="camInterval" min="100" max="2000" step="100" value="300">
+          <span id="camIntervalVal">300ms</span>
+        </div>
+        <button class="btn" id="snapBtn" disabled title="Save current frame to history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          Snapshot
+        </button>
+      </div>
+
+      <!-- Stream controls -->
+      <div class="ctrl-group" data-group="stream">
+        <input class="field mono grow" id="streamUrl" placeholder="rtsp://user:pass@192.168.1.10:554/stream1" spellcheck="false" autocomplete="off">
+        <div class="slider-wrap">
+          <span>every</span>
+          <input type="range" id="streamInterval" min="100" max="2000" step="100" value="300">
+          <span id="streamIntervalVal">300ms</span>
+        </div>
+        <button class="btn primary" id="streamBtn">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          Connect
+        </button>
+        <div class="hint">Frames are pulled by the server, so the URL must be reachable from the machine running Flask. Works with <code>rtsp://</code>, <code>http://</code> MJPEG, video files, or a device index like <code>0</code>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Right: results ===== -->
+  <aside>
+    <div class="panel card" id="resultCard">
+      <div class="card-h"><span>Result</span><span id="resultTime">—</span></div>
+      <div class="verdict" id="verdict">
+        <div class="gauge">
+          <svg width="100%" height="100%" viewBox="0 0 120 120">
+            <circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="10"/>
+            <circle class="val" id="gaugeVal" cx="60" cy="60" r="52" fill="none" stroke-width="10" stroke-dasharray="326.73" stroke-dashoffset="326.73"/>
+          </svg>
+          <div class="num"><div><b id="gaugeNum">—</b><small>CONFIDENCE</small></div></div>
+        </div>
+        <div class="verdict-text">
+          <div class="label" id="verdictLabel">Waiting for input</div>
+          <div class="sub" id="verdictSub">Upload an image, start your webcam, or connect a stream.</div>
+          <div class="chip" id="verdictChip" style="display:none"></div>
+        </div>
+      </div>
+
+      <div class="bars">
+        <div class="bar-row">
+          <span class="name">smoking</span><span class="pct" id="pSmoke">—</span>
+          <div class="bar smoke"><i id="bSmoke"></i></div>
+        </div>
+        <div class="bar-row">
+          <span class="name">not_smoking</span><span class="pct" id="pClear">—</span>
+          <div class="bar clear"><i id="bClear"></i></div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><small>Latency</small><b id="sLatency">—</b></div>
+        <div class="stat"><small>Rate</small><b id="sRate">—</b></div>
+        <div class="stat"><small>Frames</small><b id="sCount">0</b></div>
+      </div>
+    </div>
+
+    <div class="panel card">
+      <div class="card-h"><span>Smoking probability</span><span id="tlSummary">last 60</span></div>
+      <div class="timeline" id="timeline"></div>
+      <div class="tl-legend">
+        <span><i class="sw" style="background:var(--smoke)"></i>smoking <b id="tlSmoke">0</b></span>
+        <span><i class="sw" style="background:var(--clear)"></i>clear <b id="tlClear">0</b></span>
+      </div>
+    </div>
+
+    <div class="panel card">
+      <div class="card-h"><span>History</span><span id="histCount">0</span></div>
+      <div class="history" id="history"><div class="history-empty">Your classified images and snapshots appear here.</div></div>
+    </div>
+  </aside>
+</main>
+
+<footer>Model: model/best.pt · threshold 0.50 on class "smoking"</footer>
+
+<div class="toast" id="toast"></div>
+<canvas id="grab" hidden></canvas>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const viewer = $('viewer'), video = $('video'), preview = $('preview'), streamImg = $('streamImg');
+  const empty = $('empty');
+  const TL_MAX = 60, HIST_MAX = 12;
+  const CIRC = 2 * Math.PI * 52;
+
+  const state = {
+    mode: 'upload',
+    lastFile: null,
+    cam: { stream: null, running: false, timer: null, busy: false },
+    rtsp: { running: false, connected: false, poll: null, lastTs: 0 },
+    count: 0,
+    rateTimes: [],
+    timeline: [],
+    history: [],
+    lastResult: null,
+  };
+
+  // ---------- Utilities ----------
+  let toastT;
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), Math.max(4200, msg.length * 60));
+  }
+  const pct = (v) => (v * 100).toFixed(1) + '%';
+
+  function setStatus(kind, text) {
+    $('sysDot').className = 'dot ' + (kind || '');
+    $('sysText').textContent = text;
+  }
+
+  function setLive(on) {
+    $('liveBadge').classList.toggle('on', on);
+    viewer.classList.toggle('scanning', on);
+  }
+
+  // ---------- Result rendering ----------
+  function resetResult() {
+    state.count = 0; state.rateTimes = []; state.timeline = []; state.lastResult = null;
+    viewer.classList.remove('is-smoke', 'is-clear');
+    $('overlayTag').classList.remove('on'); $('overlayMeta').classList.remove('on');
+    $('verdict').className = 'verdict';
+    $('verdictLabel').textContent = 'Waiting for input';
+    $('verdictChip').style.display = 'none';
+    $('gaugeNum').textContent = '—';
+    $('gaugeVal').style.strokeDashoffset = CIRC;
+    $('gaugeVal').style.stroke = '';
+    ['pSmoke', 'pClear', 'sLatency', 'sRate', 'resultTime'].forEach(id => $(id).textContent = '—');
+    $('bSmoke').style.width = 0; $('bClear').style.width = 0;
+    $('sCount').textContent = 0;
+    renderTimeline();
+  }
+
+  function renderResult(r, opts = {}) {
+    state.lastResult = r;
+    const smoke = r.label === 'smoking';
+    const pS = r.probs.smoking ?? 0, pC = r.probs.not_smoking ?? 0;
+
+    viewer.classList.toggle('is-smoke', smoke);
+    viewer.classList.toggle('is-clear', !smoke);
+    $('verdict').className = 'verdict ' + (smoke ? 'state-smoke' : 'state-clear');
+    $('verdictLabel').textContent = smoke ? 'Smoking detected' : 'No smoking';
+    $('verdictSub').textContent = smoke
+      ? 'The model sees someone smoking in this frame.'
+      : 'Nothing that looks like smoking in this frame.';
+    const chip = $('verdictChip'); chip.style.display = 'inline-flex';
+    chip.textContent = 'class: ' + r.label;
+
+    $('gaugeNum').textContent = Math.round(r.confidence * 100);
+    const g = $('gaugeVal');
+    g.style.stroke = smoke ? 'var(--smoke)' : 'var(--clear)';
+    g.style.strokeDashoffset = CIRC * (1 - r.confidence);
+
+    $('pSmoke').textContent = pct(pS); $('pClear').textContent = pct(pC);
+    $('bSmoke').style.width = (pS * 100) + '%'; $('bClear').style.width = (pC * 100) + '%';
+
+    $('sLatency').textContent = Math.round(r.latency_ms) + 'ms';
+    state.count++; $('sCount').textContent = state.count;
+    const now = performance.now();
+    state.rateTimes.push(now);
+    state.rateTimes = state.rateTimes.filter(t => now - t < 3000);
+    $('sRate').textContent = opts.live && state.rateTimes.length > 1
+      ? (state.rateTimes.length / ((now - state.rateTimes[0]) / 1000 || 1)).toFixed(1) + '/s'
+      : '—';
+    $('resultTime').textContent = new Date((r.timestamp || Date.now() / 1000) * 1000).toLocaleTimeString();
+
+    const tag = $('overlayTag'); tag.classList.add('on');
+    $('overlaySw').style.background = smoke ? 'var(--smoke)' : 'var(--clear)';
+    $('overlayText').textContent = (smoke ? 'SMOKING ' : 'CLEAR ') + pct(r.confidence);
+
+    state.timeline.push(pS);
+    if (state.timeline.length > TL_MAX) state.timeline.shift();
+    renderTimeline();
+  }
+
+  function renderTimeline() {
+    const tl = $('timeline');
+    const bars = [];
+    for (let i = 0; i < TL_MAX; i++) {
+      const v = state.timeline[i - (TL_MAX - state.timeline.length)];
+      if (v === undefined) bars.push('<i style="height:6%"></i>');
+      else bars.push(`<i class="${v >= .5 ? 's' : 'c'}" style="height:${Math.max(6, v * 100)}%" title="${pct(v)}"></i>`);
+    }
+    tl.innerHTML = bars.join('');
+    const s = state.timeline.filter(v => v >= .5).length;
+    $('tlSmoke').textContent = s; $('tlClear').textContent = state.timeline.length - s;
+  }
+
+  // ---------- History ----------
+  function addHistory(thumbUrl, r) {
+    state.history.unshift({ thumb: thumbUrl, result: r });
+    if (state.history.length > HIST_MAX) state.history.pop();
+    renderHistory();
+  }
+  function renderHistory() {
+    const h = $('history');
+    $('histCount').textContent = state.history.length;
+    if (!state.history.length) { h.innerHTML = '<div class="history-empty">Your classified images and snapshots appear here.</div>'; return; }
+    h.innerHTML = state.history.map((it, i) => {
+      const s = it.result.label === 'smoking';
+      return `<button class="h-item ${s ? 's' : 'c'}" data-i="${i}" title="${it.result.label} · ${pct(it.result.confidence)}">
+        <img src="${it.thumb}" alt=""><span>${Math.round(it.result.confidence * 100)}%</span></button>`;
+    }).join('');
+  }
+  $('history').addEventListener('click', (e) => {
+    const b = e.target.closest('.h-item'); if (!b) return;
+    const it = state.history[+b.dataset.i];
+    if (state.mode !== 'upload') switchMode('upload');
+    showPreview(it.thumb);
+    renderResult(it.result);
+  });
+
+  function makeThumb(source, w, h, mirror = false) {
+    const c = document.createElement('canvas');
+    const size = 200, scale = Math.max(size / w, size / h);
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    if (mirror) { ctx.translate(size, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(source, (size - w * scale) / 2, (size - h * scale) / 2, w * scale, h * scale);
+    return c.toDataURL('image/jpeg', .8);
+  }
+
+  // ---------- API ----------
+  async function classifyBlob(blob) {
+    const fd = new FormData(); fd.append('image', blob, 'frame.jpg');
+    const res = await fetch('/api/classify', { method: 'POST', body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('Server error ' + res.status));
+    return data;
+  }
+
+  // ---------- Mode switching ----------
+  const EMPTY_TEXT = {
+    upload: ['Drop an image here', 'or click to browse · <kbd>⌘V</kbd> to paste'],
+    webcam: ['Camera is off', 'Start the camera to classify frames live'],
+    stream: ['No stream connected', 'Enter an RTSP or stream URL below and connect'],
+  };
+
+  function showPreview(url) {
+    preview.src = url; preview.style.display = 'block'; empty.style.display = 'none';
+  }
+
+  function updateEmpty() {
+    let [t, s] = EMPTY_TEXT[state.mode];
+    if (state.mode === 'stream' && state.rtsp.running && !state.rtsp.connected) {
+      t = 'Connecting to camera…'; s = 'Waiting for the first video frame (up to ~15s)';
+    }
+    $('emptyTitle').textContent = t; $('emptySub').innerHTML = s;
+    const showing =
+      (state.mode === 'upload' && preview.style.display === 'block') ||
+      (state.mode === 'webcam' && state.cam.running) ||
+      (state.mode === 'stream' && state.rtsp.running && state.rtsp.connected);
+    empty.style.display = showing ? 'none' : 'grid';
+    viewer.style.cursor = state.mode === 'upload' ? 'pointer' : 'default';
+  }
+
+  function switchMode(mode) {
+    if (mode === state.mode) return;
+    if (state.mode === 'webcam') stopCam();
+    if (state.mode === 'stream') stopStream();
+    state.mode = mode;
+    document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.mode === mode));
+    document.querySelectorAll('.ctrl-group').forEach(g => g.classList.toggle('on', g.dataset.group === mode));
+    video.style.display = mode === 'webcam' ? 'block' : 'none';
+    preview.style.display = mode === 'upload' && preview.src ? 'block' : 'none';
+    streamImg.style.display = mode === 'stream' ? 'block' : 'none';
+    if (mode !== 'stream') streamImg.removeAttribute('src');
+    resetResult();
+    updateEmpty();
+  }
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchMode(t.dataset.mode)));
+
+  // ---------- Upload ----------
+  const fileInput = $('fileInput');
+  $('browseBtn').addEventListener('click', () => fileInput.click());
+  viewer.addEventListener('click', (e) => { if (state.mode === 'upload' && !e.target.closest('.overlay-tag')) fileInput.click(); });
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(fileInput.files[0]); fileInput.value = ''; });
+  $('reBtn').addEventListener('click', () => state.lastFile && handleFile(state.lastFile, false));
+
+  ['dragenter', 'dragover'].forEach(ev => viewer.addEventListener(ev, (e) => {
+    if (state.mode !== 'upload') return; e.preventDefault(); viewer.classList.add('drag');
+  }));
+  ['dragleave', 'drop'].forEach(ev => viewer.addEventListener(ev, () => viewer.classList.remove('drag')));
+  viewer.addEventListener('drop', (e) => {
+    if (state.mode !== 'upload') return;
+    e.preventDefault();
+    const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/'));
+    if (f) handleFile(f); else toast('Please drop an image file.');
+  });
+  window.addEventListener('paste', (e) => {
+    const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+    if (!item) return;
+    if (state.mode !== 'upload') switchMode('upload');
+    handleFile(item.getAsFile());
+  });
+
+  async function handleFile(file, addToHistory = true) {
+    if (!file.type.startsWith('image/')) { toast('That file is not an image.'); return; }
+    state.lastFile = file; $('reBtn').disabled = false;
+    const url = URL.createObjectURL(file);
+    showPreview(url);
+    viewer.classList.remove('is-smoke', 'is-clear');
+    viewer.classList.add('scanning');
+    $('overlayMeta').textContent = file.name; $('overlayMeta').classList.add('on');
+    try {
+      const r = await classifyBlob(file);
+      renderResult(r);
+      if (addToHistory) {
+        const img = new Image();
+        img.onload = () => addHistory(makeThumb(img, img.naturalWidth, img.naturalHeight), r);
+        img.src = url;
+      }
+    } catch (err) {
+      toast('Classification failed: ' + err.message);
+    } finally {
+      viewer.classList.remove('scanning');
+    }
+  }
+
+  // ---------- Webcam ----------
+  const grab = $('grab');
+  $('camInterval').addEventListener('input', (e) => $('camIntervalVal').textContent = e.target.value + 'ms');
+  $('camBtn').addEventListener('click', () => state.cam.running ? stopCam() : startCam());
+  $('camSelect').addEventListener('change', () => { if (state.cam.running) { stopCam(); startCam(); } });
+
+  async function listCameras() {
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+      const sel = $('camSelect'), cur = sel.value;
+      sel.innerHTML = devices.map((d, i) => `<option value="${d.deviceId}">${d.label || 'Camera ' + (i + 1)}</option>`).join('')
+        || '<option value="">Default camera</option>';
+      if (cur && devices.some(d => d.deviceId === cur)) sel.value = cur;
+    } catch (_) {}
+  }
+
+  // Phone / virtual cameras (iPhone Continuity Camera, Desk View, OBS…) often
+  // fail with "Could not start video source" — try them last.
+  const isBuiltIn = (l) => /facetime|built-?in|integrated|internal|hd camera|webcam/i.test(l);
+  const isPhoneOrVirtual = (l) => /iphone|ipad|continuity|desk view|virtual|obs|snap camera|droidcam|epoccam/i.test(l);
+
+  async function openAnyCamera(selectedId) {
+    const tryOpen = (video) => navigator.mediaDevices.getUserMedia({ video, audio: false });
+    let lastErr;
+
+    // 1) The camera chosen in the dropdown (or the system default).
+    try {
+      return await tryOpen(selectedId ? { deviceId: { exact: selectedId } } : true);
+    } catch (e) {
+      lastErr = e;
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e;
+    }
+
+    // 2) Every other camera, built-in first, phone/virtual cameras last.
+    let devices = [];
+    try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId); } catch (_) {}
+    const rank = (d) => isBuiltIn(d.label) ? 0 : isPhoneOrVirtual(d.label) ? 2 : 1;
+    devices.sort((a, b) => rank(a) - rank(b));
+    for (const d of devices) {
+      if (d.deviceId === selectedId) continue;
+      try {
+        const stream = await tryOpen({ deviceId: { exact: d.deviceId } });
+        toast('Using ' + (d.label || 'another camera') + ' — the selected camera could not start.');
+        return stream;
+      } catch (e) { lastErr = e; }
+    }
+    lastErr.tried = devices.map(d => d.label).filter(Boolean);
+    throw lastErr;
+  }
+
+  async function startCam() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast('Webcam needs a secure context — open the app via http://localhost:8080.'); return;
+    }
+    try {
+      const stream = await openAnyCamera($('camSelect').value);
+      state.cam.stream = stream; state.cam.running = true;
+      video.srcObject = stream; await video.play();
+      const facing = stream.getVideoTracks()[0].getSettings().facingMode;
+      video.classList.toggle('mirror', facing !== 'environment');
+      await listCameras();
+      const activeId = stream.getVideoTracks()[0].getSettings().deviceId;
+      if (activeId && [...$('camSelect').options].some(o => o.value === activeId)) $('camSelect').value = activeId;
+      $('camBtn').className = 'btn stop';
+      $('camBtn').innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>Stop camera';
+      $('snapBtn').disabled = false;
+      setLive(true); resetResult(); updateEmpty();
+      $('overlayMeta').textContent = stream.getVideoTracks()[0].label || 'webcam';
+      $('overlayMeta').classList.add('on');
+      camLoop();
+    } catch (err) {
+      const hints = {
+        NotReadableError: 'No camera could be started (macOS: "Could not start video source"). '
+          + (err?.tried?.length ? 'Tried: ' + err.tried.join(', ') + '. ' : '')
+          + 'Quit apps that may be using it (FaceTime, Zoom, Teams, Photo Booth, other tabs), make sure Chrome is allowed in System Settings → Privacy & Security → Camera, then fully quit and reopen Chrome.',
+        NotAllowedError: 'Camera permission was denied. Allow it from the camera icon in the address bar, and in System Settings → Privacy & Security → Camera.',
+        NotFoundError: 'No camera was found on this device.',
+        OverconstrainedError: 'The selected camera is not available. Pick another one from the list.',
+      };
+      toast(hints[err?.name] || ('Could not access camera: ' + (err?.message || err)));
+      listCameras();
+    }
+  }
+
+  function stopCam() {
+    state.cam.running = false;
+    clearTimeout(state.cam.timer);
+    state.cam.stream?.getTracks().forEach(t => t.stop());
+    state.cam.stream = null; video.srcObject = null;
+    $('camBtn').className = 'btn primary';
+    $('camBtn').innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Start camera';
+    $('snapBtn').disabled = true;
+    setLive(false); updateEmpty();
+    $('overlayMeta').classList.remove('on');
+  }
+
+  function grabFrame() {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w) return null;
+    const scale = Math.min(1, 640 / Math.max(w, h));
+    grab.width = Math.round(w * scale); grab.height = Math.round(h * scale);
+    grab.getContext('2d').drawImage(video, 0, 0, grab.width, grab.height);
+    return new Promise(res => grab.toBlob(res, 'image/jpeg', .85));
+  }
+
+  async function camLoop() {
+    if (!state.cam.running) return;
+    const started = performance.now();
+    try {
+      const blob = await grabFrame();
+      if (blob && state.cam.running) {
+        const r = await classifyBlob(blob);
+        if (state.cam.running) renderResult(r, { live: true });
+      }
+    } catch (err) {
+      toast('Inference error: ' + err.message);
+    }
+    const wait = Math.max(0, +$('camInterval').value - (performance.now() - started));
+    if (state.cam.running) state.cam.timer = setTimeout(camLoop, wait);
+  }
+
+  $('snapBtn').addEventListener('click', () => {
+    if (!state.lastResult || !video.videoWidth) return;
+    addHistory(makeThumb(video, video.videoWidth, video.videoHeight, video.classList.contains('mirror')), state.lastResult);
+  });
+
+  // ---------- RTSP / stream ----------
+  $('streamInterval').addEventListener('input', (e) => $('streamIntervalVal').textContent = e.target.value + 'ms');
+  $('streamBtn').addEventListener('click', () => state.rtsp.running ? stopStream() : startStream());
+  $('streamUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !state.rtsp.running) startStream(); });
+  try { $('streamUrl').value = localStorage.getItem('smokescan.url') || ''; } catch (_) {}
+
+  async function startStream() {
+    const url = $('streamUrl').value.trim();
+    if (!url) { toast('Enter a stream URL first.'); $('streamUrl').focus(); return; }
+    try { localStorage.setItem('smokescan.url', url); } catch (_) {}
+    const btn = $('streamBtn');
+    btn.disabled = true; btn.textContent = 'Connecting…';
+    try {
+      const res = await fetch('/api/stream/start', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, interval: +$('streamInterval').value / 1000 }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not start stream');
+      state.rtsp.running = true; state.rtsp.connected = false; state.rtsp.lastTs = 0;
+      resetResult(); setLive(true); updateEmpty();
+      btn.className = 'btn stop';
+      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>Disconnect';
+      $('streamUrl').disabled = true; $('streamInterval').disabled = true;
+      streamImg.src = '/api/stream/feed?t=' + Date.now();
+      $('overlayMeta').textContent = url.replace(/\/\/[^@/]*@/, '//•••@');
+      $('overlayMeta').classList.add('on');
+      state.rtsp.poll = setInterval(pollStream, 250);
+    } catch (err) {
+      toast(err.message);
+      resetStreamBtn();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function resetStreamBtn() {
+    const btn = $('streamBtn');
+    btn.className = 'btn primary';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Connect';
+    $('streamUrl').disabled = false; $('streamInterval').disabled = false;
+  }
+
+  async function pollStream() {
+    try {
+      const s = await (await fetch('/api/stream/status')).json();
+      if (s.result && s.result.timestamp !== state.rtsp.lastTs) {
+        state.rtsp.lastTs = s.result.timestamp;
+        renderResult(s.result, { live: true });
+      }
+      if (s.connected !== state.rtsp.connected) {
+        state.rtsp.connected = !!s.connected;
+        if (state.rtsp.connected) streamImg.src = '/api/stream/feed?t=' + Date.now();
+        updateEmpty();
+      }
+      if (s.fps) $('overlayMeta').textContent = $('overlayMeta').textContent.split(' · ')[0] + ' · ' + s.fps + ' fps';
+      if (!s.running && state.rtsp.running) {
+        if (s.error) toast(s.error);
+        stopStream(false);
+      }
+    } catch (_) {}
+  }
+
+  function stopStream(notify = true) {
+    clearInterval(state.rtsp.poll);
+    const wasRunning = state.rtsp.running;
+    state.rtsp.running = false; state.rtsp.connected = false;
+    streamImg.removeAttribute('src');
+    if (wasRunning && notify) fetch('/api/stream/stop', { method: 'POST' }).catch(() => {});
+    resetStreamBtn(); setLive(false); updateEmpty();
+    $('overlayMeta').classList.remove('on');
+  }
+  window.addEventListener('beforeunload', () => {
+    if (state.rtsp.running) navigator.sendBeacon('/api/stream/stop');
+  });
+
+  // ---------- Boot: warm up model ----------
+  (async function warmup() {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      c.getContext('2d').fillRect(0, 0, 32, 32);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg'));
+      await classifyBlob(blob);
+      setStatus('ok', 'Model ready');
+    } catch (_) {
+      setStatus('', 'Model unavailable');
+    }
+  })();
+
+  renderTimeline();
+  updateEmpty();
+  if (navigator.mediaDevices?.enumerateDevices) {
+    listCameras();
+    navigator.mediaDevices.addEventListener?.('devicechange', listCameras);
+  }
+})();
+</script>
+</body>
+</html>
